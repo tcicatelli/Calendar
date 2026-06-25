@@ -1,55 +1,55 @@
-# Continuity — Brain Animation
+# TMC Brain — Continuity Hero
 
-A self-contained, looping brain-network animation built to the layered spec:
+A premium, subtle, calm dashboard hero animation for **TMC Brain**. The
+experience is meant to feel like infrastructure: quiet, intelligent, always on.
 
-> *Static brain as the base. **GSAP** for the timeline, **tsParticles** for the
-> network/ambient field. Procedural layers generated over the brain, orbiting
-> LLM icons, and a bloom pass — animating opacity / glow / scale / blur /
-> rotation per the phase storyboard.*
-
-Open `index.html` in any modern browser. No build step, no internet required —
+Open `index.html` in any modern browser. No build step, no internet needed —
 GSAP and tsParticles are vendored in `vendor/`.
 
-## The 6-phase storyboard
+## The base brain asset
 
-| # | Phase        | Caption                                            |
-|---|--------------|----------------------------------------------------|
-| 1 | ORIGIN       | Pure potential. Continuity awakens.                |
-| 2 | FORMATION    | Structure emerges. Signals begin to connect.       |
-| 3 | ACTIVATION   | Networks ignite. Intelligence comes online.        |
-| 4 | CONNECTION   | Connected to the models that extend your mind.     |
-| 5 | INTEGRATION  | Boundaries dissolve. Context flows everywhere.     |
-| 6 | CONTINUITY   | Always on. Always learning. Always with you.       |
+The static structural brain is loaded from:
 
-The timeline loops seamlessly back to ORIGIN.
+    public/assets/brain/brain-base-wire.png
 
-## Layer map
+Drop the provided wireframe PNG there (named exactly that). Until it's present,
+the hero draws a procedural wireframe brain as a stand-in so the page is never
+empty — swap in the real file and nothing else changes. The brain image itself
+is never redrawn or altered; all motion is layered *over* it.
 
-| Layer | What it is | How it's done |
-|-------|------------|---------------|
-| 1 | Static brain base | Radial-gradient glow + an origin "seed" flare (`#brainBase`). With no brain PNG shipped, the glowing node-cloud below *is* the brain silhouette. |
-| 2 | Nodes | Procedural point-cloud rejection-sampled inside a brain silhouette (union of ellipses), revealed outward from the seed. |
-| 3 | Synaptic links | Near-neighbour links between nodes, opacity-keyed per phase. |
-| 4 | Signal pulses | Travelling dots animated along each synapse during ACTIVATION+. |
-| 5 | Orbiting LLM icons | DOM chips on an elliptical orbit, rotating and tethered to the network (CONNECTION). |
-| 6 | Context field | tsParticles ambient particle/link field that expands in INTEGRATION. |
-| 7 | Bloom pass | A blurred, brightened copy of the network canvas (`#bloom`, `screen` blend). |
+## Layer architecture
 
-GSAP drives a single master timeline that tweens one state object
-(`reveal / nodeGlow / linkOpacity / pulse / bloom / hue / dissolve / breathe /
-orbit / ambient / seed`); a `requestAnimationFrame` loop renders the canvas
-from that state each frame. A violet→cyan hue sweep tracks the phases, and
-`prefers-reduced-motion` collapses the durations.
+| Layer | Element | Behaviour |
+|-------|---------|-----------|
+| 0 | Structural brain | Static image (or fallback wireframe). Never modified. |
+| 1 | Ambient field | tsParticles — very low-density, low-opacity, slow drift only. |
+| 2 | Signal paths | One soft light-trail at a time, provider ↔ brain, ~1.2s, every 10–20s. |
+| 3 | Neural activity | Sparse synapse twinkles inside the brain, 1–3/sec, random, organic. |
+| 4 | Brain glow | Soft breathing halo, ~13s cycle, 1–2% scale, subtle palette colour drift. |
+| 5 | Provider nodes | LLM icons in a relaxed ring. No spin. Minimal drift + gentle hover only. |
+| 6 | UI / labels | Static brand line, status, caption. No auto-changing titles. |
+
+## Motion doctrine
+
+Restraint is the point:
+
+- The brain breathes slowly; everything else stays very calm.
+- No constant rotation, no orbital spin, no dramatic transitions, no animated titles.
+- Light communicates; movement is minimal.
+- `prefers-reduced-motion` disables all motion and shows a calm static state.
+- Targets 60fps on modern hardware.
+
+## Color palette
+
+`#0B0F1A` bg · `#141A2B` surface · `#1E2750` surface-alt · `#3B82F6` primary ·
+`#7C3AED` violet · `#00D4FF` cyan · `#FF5CC8` magenta (rare) · `#A5B4FC` soft
+text · `#64748B` muted · `#FFFFFF` highlight (sparing).
 
 ## Files
 
 ```
-index.html                              # the animation (single file)
-vendor/gsap.min.js                       # GSAP 3.12.5 (MIT-style, Webflow)
-vendor/tsparticles.slim.bundle.min.js    # tsParticles 3.5.0 (MIT)
+index.html                               # the hero (single self-contained file)
+public/assets/brain/brain-base-wire.png  # drop the real brain asset here
+vendor/gsap.min.js                        # GSAP 3.12.5
+vendor/tsparticles.slim.bundle.min.js     # tsParticles 3.5.0
 ```
-
-## Controls
-
-- **↻ Replay** — restart the timeline
-- **❚❚ Pause / ▶ Play** — pause or resume

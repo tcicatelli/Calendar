@@ -3,479 +3,490 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Continuity — Brain Animation</title>
+<title>TMC Brain — Continuity Hero</title>
 <style>
+  /* ===== Color palette (from spec) ===== */
   :root {
-    /* phase-driven design tokens (mutated by GSAP via CSS vars) */
-    --bloom: 0;            /* Layer 7 bloom strength 0..1 */
-    --base-opacity: 0;     /* Layer 1 static brain base */
-    --ambient-opacity: 0;  /* Layer 6 context field */
-    --orbit-opacity: 0;    /* Layer 5 LLM icon orbit */
-    --hue: 250;            /* violet -> cyan sweep */
-    --vignette: 0.9;
+    --bg:        #0B0F1A;  /* Deep Background */
+    --surface:   #141A2B;  /* Surface / Panels */
+    --surfaceAlt:#1E2750;  /* Surface Alt / Borders */
+    --primary:   #3B82F6;  /* Primary Blue */
+    --violet:    #7C3AED;  /* Electric Violet */
+    --cyan:      #00D4FF;  /* Cyan Accent */
+    --magenta:   #FF5CC8;  /* Magenta Accent (rare) */
+    --soft:      #A5B4FC;  /* Soft Text */
+    --muted:     #64748B;  /* Muted Text */
+    --hi:        #FFFFFF;  /* Highlights (very sparing) */
   }
 
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
-    background: #05060d;
-    color: #e8ecff;
+    background: var(--bg);
+    color: var(--soft);
     font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
 
-  #stage {
+  /* ===== Hero stage ===== */
+  #hero {
     position: fixed;
     inset: 0;
     display: grid;
     place-items: center;
     background:
-      radial-gradient(120% 90% at 50% 42%,
-        hsla(var(--hue), 70%, 12%, 0.55) 0%,
-        rgba(5,6,13,0) 55%),
-      #05060d;
+      radial-gradient(120% 90% at 50% 44%, rgba(30,39,80,0.35) 0%, rgba(11,15,26,0) 60%),
+      var(--bg);
   }
 
-  /* vignette over everything for depth */
-  #stage::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: radial-gradient(130% 110% at 50% 45%,
-      rgba(0,0,0,0) 55%, rgba(0,0,0,var(--vignette)) 100%);
+  /* The brain + everything pinned to it lives in a centred square */
+  #scene {
+    position: relative;
+    width: min(86vmin, 760px);
+    height: min(86vmin, 760px);
   }
 
-  /* ---- Layer stack, all centered on the brain ---- */
-  .layer {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
+  .layer { position: absolute; inset: 0; pointer-events: none; }
 
-  /* Layer 1: static brain base glow (the silhouette the network sits inside) */
-  #brainBase {
-    opacity: var(--base-opacity);
-    background:
-      radial-gradient(closest-side at 50% 48%,
-        hsla(var(--hue), 90%, 65%, 0.20),
-        hsla(var(--hue), 90%, 55%, 0.06) 60%,
-        rgba(0,0,0,0) 72%);
-    mix-blend-mode: screen;
-    transition: none;
-  }
-
-  /* Layer 6: tsParticles ambient context field */
-  #ambient {
-    opacity: var(--ambient-opacity);
-    mix-blend-mode: screen;
-  }
-
-  /* Layers 2-4 + brain network are drawn on this canvas */
-  #net { display: block; }
-
-  /* Layer 5: orbiting LLM icons (opacity driven inline from state) */
-  #orbit {
-    opacity: 0;
-    will-change: transform;
-  }
-  .chip {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 46px;
-    height: 46px;
-    margin: -23px 0 0 -23px;
+  /* Layer 4 (back): soft breathing glow halo behind the brain */
+  #glow {
     border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.5px;
-    color: #eaf2ff;
-    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.18), rgba(80,110,255,0.08));
-    border: 1px solid hsla(var(--hue), 90%, 75%, 0.55);
-    box-shadow:
-      0 0 14px hsla(var(--hue), 90%, 65%, 0.55),
-      inset 0 0 10px hsla(var(--hue), 90%, 70%, 0.25);
-    /* counter-rotate so labels stay upright; set per-chip in JS */
-    will-change: transform;
+    background: radial-gradient(closest-side at 50% 47%,
+      rgba(59,130,246,0.22), rgba(124,58,237,0.10) 55%, rgba(11,15,26,0) 72%);
+    filter: blur(8px);
+    transform: scale(1);
   }
 
-  /* Layer 7: bloom pass — a brightened, blurred copy of the network */
-  #bloom {
-    mix-blend-mode: screen;
-    filter: blur(14px) brightness(1.6) saturate(1.3);
-    opacity: var(--bloom);
+  /* Layer 0: the static structural brain (image, never altered) */
+  #brainWrap {
+    position: absolute;
+    left: 11%; top: 8%;
+    width: 78%; height: 78%;
+    transform-origin: 50% 50%;  /* breathing scale handled by GSAP */
   }
+  #brainImg, #brainFallback {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    object-fit: contain;
+  }
+  #brainFallback { display: none; }
 
-  /* ---- Caption / storyboard HUD ---- */
-  #hud {
-    position: fixed;
-    left: 0; right: 0; bottom: 8vh;
+  /* Layers 1-3: animated canvases (ambient, signals, neural) */
+  #ambient  { z-index: 0; }   /* very subtle deep-space particles (tsParticles) */
+  #signals  { z-index: 3; }   /* provider <-> brain light trails */
+  #neural   { z-index: 3; }   /* synapse twinkles inside the brain */
+
+  /* Layer 5: provider nodes in a relaxed ring */
+  #providers { z-index: 4; }
+  .node {
+    position: absolute;
+    width: 84px; margin-left: -42px; margin-top: -42px;
     text-align: center;
-    pointer-events: none;
-    z-index: 5;
+    pointer-events: auto;
+    transition: transform .5s cubic-bezier(.2,.7,.2,1);
   }
-  #phaseNo {
-    font-size: 12px;
-    letter-spacing: 4px;
-    color: hsla(var(--hue), 80%, 78%, 0.95);
-    margin-bottom: 6px;
+  .node .badge {
+    width: 52px; height: 52px; margin: 0 auto 8px;
+    border-radius: 16px;
+    display: grid; place-items: center;
+    background: linear-gradient(180deg, rgba(30,39,80,0.55), rgba(20,26,43,0.75));
+    border: 1px solid var(--surfaceAlt);
+    box-shadow: 0 6px 22px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.04);
+    transition: box-shadow .5s ease, border-color .5s ease, transform .5s ease;
   }
-  #phaseTitle {
-    font-size: clamp(22px, 4vw, 38px);
-    font-weight: 700;
-    letter-spacing: 1px;
-    margin: 0 0 8px;
-    text-shadow: 0 0 24px hsla(var(--hue), 90%, 60%, 0.6);
+  .node .badge svg { width: 26px; height: 26px; display: block; }
+  .node .label { font-size: 11.5px; color: var(--muted); letter-spacing: .2px; }
+  .node:hover .badge {
+    border-color: color-mix(in srgb, var(--brand) 60%, var(--surfaceAlt));
+    box-shadow: 0 8px 28px rgba(0,0,0,0.5), 0 0 22px color-mix(in srgb, var(--brand) 45%, transparent);
+    transform: translateY(-2px);
   }
-  #phaseSub {
-    font-size: clamp(13px, 1.6vw, 16px);
-    color: #aab4d8;
-    margin: 0 auto;
-    max-width: 520px;
-    min-height: 22px;
-  }
-  .fade { transition: opacity 0.6s ease; }
+  .node:hover .label { color: var(--soft); }
+  .node.soon { opacity: .7; }
+  .node.soon .badge { border-style: dashed; }
 
-  /* progress dots */
-  #dots {
-    position: fixed;
-    left: 0; right: 0; top: 7vh;
-    display: flex;
-    gap: 10px;
-    justify-content: center;
-    z-index: 5;
+  /* Layer 6: static UI / labels */
+  #ui {
+    position: fixed; z-index: 6; pointer-events: none;
+    left: 0; right: 0; top: 0;
+    padding: 28px 34px;
+    display: flex; justify-content: space-between; align-items: flex-start;
   }
-  #dots i {
+  #ui .brandline { font-size: 13px; letter-spacing: 3px; color: var(--soft); }
+  #ui .brandline b { color: var(--hi); font-weight: 600; }
+  #ui .sub { font-size: 11px; color: var(--muted); letter-spacing: .4px; margin-top: 4px; }
+  #status { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); letter-spacing: .4px; }
+  #status .dot {
     width: 7px; height: 7px; border-radius: 50%;
-    background: rgba(255,255,255,0.18);
-    transition: background 0.4s ease, transform 0.4s ease, box-shadow 0.4s ease;
+    background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
   }
-  #dots i.on {
-    background: hsla(var(--hue), 90%, 70%, 1);
-    transform: scale(1.5);
-    box-shadow: 0 0 12px hsla(var(--hue), 90%, 70%, 0.9);
+  #caption {
+    position: fixed; z-index: 6; pointer-events: none;
+    left: 0; right: 0; bottom: 34px; text-align: center;
   }
-
-  #controls {
-    position: fixed;
-    right: 16px; bottom: 16px;
-    z-index: 6;
-    display: flex; gap: 8px;
-  }
-  #controls button {
-    background: rgba(255,255,255,0.06);
-    color: #cfd8ff;
-    border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 8px;
-    padding: 7px 12px;
-    font: inherit; font-size: 12px;
-    cursor: pointer;
-    backdrop-filter: blur(6px);
-  }
-  #controls button:hover { background: rgba(255,255,255,0.12); }
-
-  #fallback {
-    position: fixed; inset: 0; display: none;
-    place-items: center; text-align: center; padding: 24px;
-    color: #aab4d8; z-index: 9;
-  }
+  #caption h1 { margin: 0; font-size: clamp(18px, 2.4vw, 26px); font-weight: 600; color: var(--soft); letter-spacing: .3px; }
+  #caption p  { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
 </style>
 </head>
 <body>
-  <div id="stage">
-    <div id="brainBase" class="layer"></div>
-    <div id="ambient" class="layer"></div>
-    <canvas id="net" class="layer"></canvas>
-    <canvas id="bloom" class="layer"></canvas>
-    <div id="orbit" class="layer"></div>
-  </div>
+  <div id="hero">
+    <div id="scene">
+      <div id="glow" class="layer"></div>
+      <div id="ambient" class="layer"></div>
 
-  <div id="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="brainWrap">
+        <!-- Layer 0: structural brain. Uses the provided asset when present;
+             falls back to a procedural wireframe so the hero is never empty. -->
+        <img id="brainImg" alt="" src="public/assets/brain/brain-base-wire.png" />
+        <canvas id="brainFallback"></canvas>
+      </div>
 
-  <div id="hud">
-    <div id="phaseNo">01</div>
-    <h1 id="phaseTitle" class="fade">ORIGIN</h1>
-    <p id="phaseSub" class="fade">Pure potential. Continuity awakens.</p>
-  </div>
-
-  <div id="controls">
-    <button id="replay">↻ Replay</button>
-    <button id="toggle">❚❚ Pause</button>
-  </div>
-
-  <div id="fallback">
-    <div>
-      <h2>Couldn't load animation libraries.</h2>
-      <p>This demo loads GSAP &amp; tsParticles from a CDN — an internet connection is required.</p>
+      <canvas id="neural" class="layer"></canvas>
+      <canvas id="signals" class="layer"></canvas>
+      <div id="providers" class="layer"></div>
     </div>
   </div>
 
-  <!-- Spec libraries (vendored locally so the demo runs offline):
-       GSAP for the timeline, tsParticles for network/ambient effects. -->
+  <div id="ui">
+    <div>
+      <div class="brandline"><b>TMC</b> &nbsp;BRAIN</div>
+      <div class="sub">Continuity · always on</div>
+    </div>
+    <div id="status"><span class="dot"></span> SYSTEMS NOMINAL</div>
+  </div>
+
+  <div id="caption">
+    <h1>Connected to the models that extend your mind.</h1>
+    <p>Quiet. Intelligent. Always on.</p>
+  </div>
+
+  <!-- GSAP = timing/orchestration · tsParticles = ambient field (vendored, offline) -->
   <script src="vendor/gsap.min.js"></script>
   <script src="vendor/tsparticles.slim.bundle.min.js"></script>
-
   <script>
   "use strict";
   (function () {
-    if (typeof gsap === "undefined") {
-      document.getElementById("fallback").style.display = "grid";
-      return;
-    }
+    const HAS_GSAP = typeof gsap !== "undefined";
+    const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // ----------------------------------------------------------------------
-    // Phase storyboard — mirrors the 6-panel reference image exactly.
-    // ----------------------------------------------------------------------
-    const PHASES = [
-      { no: "01", title: "ORIGIN",      sub: "Pure potential. Continuity awakens." },
-      { no: "02", title: "FORMATION",   sub: "Structure emerges. Signals begin to connect." },
-      { no: "03", title: "ACTIVATION",  sub: "Networks ignite. Intelligence comes online." },
-      { no: "04", title: "CONNECTION",  sub: "Connected to the models that extend your mind." },
-      { no: "05", title: "INTEGRATION", sub: "Boundaries dissolve. Context flows everywhere." },
-      { no: "06", title: "CONTINUITY",  sub: "Always on. Always learning. Always with you." },
-    ];
-
-    // ----------------------------------------------------------------------
-    // Animation state. GSAP tweens these; the render loop reads them.
-    // ----------------------------------------------------------------------
-    const S = {
-      reveal: 0,        // fraction of brain nodes drawn (Layer 2 build-in)
-      nodeGlow: 0,      // node brightness
-      linkOpacity: 0,   // Layer 3 synaptic links
-      pulse: 0,         // Layer 4 signal-pulse intensity (travelling dots)
-      bloom: 0,         // Layer 7 bloom strength
-      hue: 250,         // violet -> cyan colour sweep
-      dissolve: 0,      // integration: nodes drift beyond the silhouette
-      breathe: 0,       // "always-on" continuity pulse
-      seed: 1,          // Layer 1 origin seed flare
-      orbit: 0,         // Layer 5 orbiting-model opacity
-      ambient: 0,       // Layer 6 context-field opacity
+    const PAL = {
+      primary: "#3B82F6", violet: "#7C3AED", cyan: "#00D4FF",
+      magenta: "#FF5CC8", soft: "#A5B4FC", muted: "#64748B",
     };
 
-    const root = document.documentElement;
+    const scene   = document.getElementById("scene");
+    const glow    = document.getElementById("glow");
+    const brainWrap = document.getElementById("brainWrap");
+    const brainImg  = document.getElementById("brainImg");
+    const brainFb   = document.getElementById("brainFallback");
+    const neural  = document.getElementById("neural");
+    const signals = document.getElementById("signals");
+    const providersEl = document.getElementById("providers");
 
-    // ----------------------------------------------------------------------
-    // Canvas + procedural brain. With no brain PNG shipped, the brain *is*
-    // the glowing node-cloud (Layers 1–4) constrained to a brain silhouette.
-    // ----------------------------------------------------------------------
-    const net = document.getElementById("net");
-    const nctx = net.getContext("2d");
-    const bloom = document.getElementById("bloom");
-    const bctx = bloom.getContext("2d");
+    const nctx = neural.getContext("2d");
+    const sctx = signals.getContext("2d");
+    const fctx = brainFb.getContext("2d");
 
-    let W = 0, H = 0, DPR = 1, CX = 0, CY = 0, SCALE = 1;
+    let W = 0, H = 0, DPR = 1;
+    // Brain region (where twinkles live + where signals terminate), as a
+    // fraction of the scene box. Tuned to the centred side-view brain.
+    const BRAIN = { cx: 0.5, cy: 0.47, rx: 0.34, ry: 0.27 };
 
-    // Brain silhouette = union of ellipses (side-view: dome, frontal lobe,
-    // temporal lobe, cerebellum, stem). Coords are normalised, origin centre.
-    const LOBES = [
-      { x:  0.00, y: -0.04, rx: 0.62, ry: 0.46 }, // main dome
-      { x: -0.42, y:  0.02, rx: 0.30, ry: 0.30 }, // frontal lobe
-      { x:  0.40, y: -0.10, rx: 0.30, ry: 0.32 }, // occipital
-      { x:  0.10, y:  0.22, rx: 0.40, ry: 0.24 }, // temporal underside
-      { x:  0.40, y:  0.26, rx: 0.18, ry: 0.16 }, // cerebellum
-    ];
-    const STEM = { x: 0.34, y: 0.40, rx: 0.06, ry: 0.14 };
-
-    function insideBrain(nx, ny) {
-      for (const l of LOBES) {
-        const dx = (nx - l.x) / l.rx, dy = (ny - l.y) / l.ry;
-        if (dx * dx + dy * dy <= 1) return true;
+    function brainCenter() { return { x: W * BRAIN.cx, y: H * BRAIN.cy }; }
+    function insideBrain(x, y) {
+      const dx = (x - W * BRAIN.cx) / (W * BRAIN.rx);
+      const dy = (y - H * BRAIN.cy) / (H * BRAIN.ry);
+      return dx * dx + dy * dy <= 1;
+    }
+    function randInBrain() {
+      for (let i = 0; i < 20; i++) {
+        const x = W * (BRAIN.cx + (Math.random() * 2 - 1) * BRAIN.rx);
+        const y = H * (BRAIN.cy + (Math.random() * 2 - 1) * BRAIN.ry);
+        if (insideBrain(x, y)) return { x, y };
       }
-      const sx = (nx - STEM.x) / STEM.rx, sy = (ny - STEM.y) / STEM.ry;
-      return sx * sx + sy * sy <= 1;
+      return brainCenter();
     }
 
-    // Pre-generate brain nodes (rejection sampling inside the silhouette).
-    let NODES = [];
-    let LINKS = [];
-
-    function buildBrain() {
-      NODES = [];
-      const target = window.innerWidth < 640 ? 150 : 240;
+    // ---- Procedural fallback brain (only drawn if the PNG is missing) ----
+    let fbNodes = [], fbLinks = [], useFallback = false;
+    function buildFallbackBrain() {
+      // side-view silhouette = union of ellipses (normalised, scene-centred)
+      const LOBES = [
+        { x: 0.00, y: -0.04, rx: 0.40, ry: 0.30 },
+        { x: -0.27, y: 0.02, rx: 0.18, ry: 0.18 },
+        { x: 0.26, y: -0.06, rx: 0.19, ry: 0.20 },
+        { x: 0.07, y: 0.14, rx: 0.26, ry: 0.15 },
+        { x: 0.26, y: 0.17, rx: 0.11, ry: 0.10 },
+      ];
+      const inside = (nx, ny) => LOBES.some(l => {
+        const dx = (nx - l.x) / l.rx, dy = (ny - l.y) / l.ry;
+        return dx * dx + dy * dy <= 1;
+      });
+      fbNodes = [];
       let guard = 0;
-      while (NODES.length < target && guard < target * 60) {
+      const target = 200;
+      while (fbNodes.length < target && guard < target * 60) {
         guard++;
-        const nx = (Math.random() * 2 - 1) * 0.95;
-        const ny = (Math.random() * 2 - 1) * 0.75;
-        if (!insideBrain(nx, ny)) continue;
-        // bias node "birth order" by distance from seed so FORMATION grows outward
-        const d = Math.hypot(nx + 0.05, ny + 0.02);
-        NODES.push({
-          nx, ny,
-          d,
-          r: 0.7 + Math.random() * 1.6,
-          ph: Math.random() * Math.PI * 2,         // twinkle phase
-          drx: (Math.random() * 2 - 1),            // dissolve drift dir
-          dry: (Math.random() * 2 - 1),
-        });
+        const nx = (Math.random() * 2 - 1) * 0.6;
+        const ny = (Math.random() * 2 - 1) * 0.45;
+        if (inside(nx, ny)) fbNodes.push({ nx, ny });
       }
-      NODES.sort((a, b) => a.d - b.d); // reveal from the seed outward
-
-      // Link near neighbours (synapses). Precompute once.
-      LINKS = [];
-      const maxD = 0.16;
-      for (let i = 0; i < NODES.length; i++) {
-        let links = 0;
-        for (let j = i + 1; j < NODES.length && links < 3; j++) {
-          const dx = NODES[i].nx - NODES[j].nx;
-          const dy = NODES[i].ny - NODES[j].ny;
-          if (dx * dx + dy * dy < maxD * maxD) {
-            LINKS.push({ a: i, b: j, t: Math.random() }); // t = pulse position
-            links++;
-          }
+      fbLinks = [];
+      const maxD = 0.085;
+      for (let i = 0; i < fbNodes.length; i++) {
+        let k = 0;
+        for (let j = i + 1; j < fbNodes.length && k < 3; j++) {
+          const dx = fbNodes[i].nx - fbNodes[j].nx, dy = fbNodes[i].ny - fbNodes[j].ny;
+          if (dx * dx + dy * dy < maxD * maxD) { fbLinks.push([i, j]); k++; }
         }
       }
     }
+    function drawFallbackBrain() {
+      const w = brainFb.width / DPR, h = brainFb.height / DPR;
+      fctx.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h * 0.5, s = Math.min(w, h) * 0.92;
+      fctx.lineWidth = 0.6;
+      fctx.strokeStyle = "rgba(59,130,246,0.30)";
+      for (const [a, b] of fbLinks) {
+        fctx.beginPath();
+        fctx.moveTo(cx + fbNodes[a].nx * s, cy + fbNodes[a].ny * s);
+        fctx.lineTo(cx + fbNodes[b].nx * s, cy + fbNodes[b].ny * s);
+        fctx.stroke();
+      }
+      fctx.fillStyle = "rgba(96,165,250,0.55)";
+      for (const n of fbNodes) {
+        fctx.beginPath();
+        fctx.arc(cx + n.nx * s, cy + n.ny * s, 0.8, 0, Math.PI * 2);
+        fctx.fill();
+      }
+    }
+    function activateFallback() {
+      if (useFallback) return;
+      useFallback = true;
+      brainImg.style.display = "none";
+      brainFb.style.display = "block";
+    }
+    brainImg.addEventListener("error", activateFallback);
+    // The image may have already failed before this script ran — catch that.
+    if (brainImg.complete && brainImg.naturalWidth === 0) activateFallback();
 
+    // ---- Provider nodes (relaxed ring, no orbital spin) ----
+    const PROVIDERS = [
+      { name: "ChatGPT",   brand: "#10A37F", glyph: gChatGPT() },
+      { name: "Claude",    brand: "#D97757", glyph: gClaude() },
+      { name: "Gemini",    brand: "#4285F4", glyph: gGemini() },
+      { name: "Perplexity",brand: "#20B8CD", glyph: gPerplexity() },
+      { name: "Mistral",   brand: "#FA520F", glyph: gMistral() },
+      { name: "More",      brand: "#64748B", glyph: gMore(), soon: true, label: "Coming soon" },
+    ];
+    const nodeEls = PROVIDERS.map((p) => {
+      const el = document.createElement("div");
+      el.className = "node" + (p.soon ? " soon" : "");
+      el.style.setProperty("--brand", p.brand);
+      el.innerHTML =
+        '<div class="badge">' + p.glyph + '</div>' +
+        '<div class="label">' + (p.label || p.name) + '</div>';
+      providersEl.appendChild(el);
+      return el;
+    });
+
+    // Ring angles: relaxed, evenly spaced, with generous negative space.
+    function layoutProviders() {
+      const cx = W / 2, cy = H * BRAIN.cy;
+      const rx = W * 0.46, ry = H * 0.42;
+      PROVIDERS.forEach((p, i) => {
+        // start at top, go clockwise; slight asymmetry keeps it organic
+        const ang = -Math.PI / 2 + (i / PROVIDERS.length) * Math.PI * 2;
+        const x = cx + Math.cos(ang) * rx;
+        const y = cy + Math.sin(ang) * ry;
+        const el = nodeEls[i];
+        el.style.left = x + "px";
+        el.style.top = y + "px";
+        el.dataset.x = x; el.dataset.y = y;
+      });
+    }
+
+    // ---- Sizing ----
     function resize() {
       DPR = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth; H = window.innerHeight;
-      for (const c of [net, bloom]) {
+      const r = scene.getBoundingClientRect();
+      W = r.width; H = r.height;
+      for (const c of [neural, signals]) {
         c.width = W * DPR; c.height = H * DPR;
         c.getContext("2d").setTransform(DPR, 0, 0, DPR, 0, 0);
       }
-      CX = W / 2; CY = H * 0.46;
-      SCALE = Math.min(W, H) * 0.42;
-      buildBrain();
-      layoutChips();
+      const br = brainWrap.getBoundingClientRect();
+      brainFb.width = br.width * DPR; brainFb.height = br.height * DPR;
+      fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      buildFallbackBrain();
+      layoutProviders();
     }
 
-    function px(n) { return CX + n.nx * SCALE * (1 + S.dissolve * 0.35 * Math.abs(n.drx)); }
-    function py(n) { return CY + n.ny * SCALE * (1 + S.dissolve * 0.35 * Math.abs(n.dry)); }
-
-    // ----------------------------------------------------------------------
-    // Layer 5 — orbiting LLM icons.
-    // ----------------------------------------------------------------------
-    const orbit = document.getElementById("orbit");
-    const MODELS = ["GPT", "Claude", "Gemini", "Llama", "Mistral", "Cmd-R"];
-    const chips = MODELS.map((m) => {
-      const el = document.createElement("div");
-      el.className = "chip";
-      el.textContent = m;
-      orbit.appendChild(el);
-      return el;
-    });
-    let orbitR = 320;
-    function layoutChips() {
-      orbitR = Math.min(W, H) * 0.40;
+    // ---- Neural activity: sparse synapse twinkles inside the brain ----
+    const twinkles = [];
+    let lastTwinkle = 0;
+    function spawnTwinkle(now) {
+      // 1-3 new per second -> ~ every 333-1000ms
+      if (now - lastTwinkle < 300 + Math.random() * 500) return;
+      lastTwinkle = now;
+      const p = randInBrain();
+      const warm = Math.random() < 0.06; // rare magenta accent
+      twinkles.push({
+        x: p.x, y: p.y, born: now,
+        life: 900 + Math.random() * 900,
+        r: 0.8 + Math.random() * 1.6,
+        color: warm ? PAL.magenta : (Math.random() < 0.5 ? PAL.cyan : PAL.soft),
+      });
+      if (twinkles.length > 60) twinkles.shift();
     }
-
-    // ----------------------------------------------------------------------
-    // Render loop (Layers 1–5 + 7 drawn on canvas; CSS vars for 1/6/7 glow).
-    // ----------------------------------------------------------------------
-    let time = 0;
-    function render(now) {
-      time = now * 0.001;
-      const hue = S.hue;
-
-      // push phase tokens to CSS (Layers 1, 6, 7, vignette, hue sweep)
-      root.style.setProperty("--hue", hue.toFixed(1));
-      root.style.setProperty("--bloom", (S.bloom).toFixed(3));
-      root.style.setProperty("--base-opacity", (0.25 + S.nodeGlow * 0.75).toFixed(3));
-
+    function drawNeural(now) {
       nctx.clearRect(0, 0, W, H);
-
-      // breathing factor — the "always on" continuity pulse
-      const breath = 1 + Math.sin(time * 1.4) * 0.06 * S.breathe;
-
-      // Layer 1: origin seed flare (fades as the network takes over)
-      if (S.seed > 0.01) {
-        const g = nctx.createRadialGradient(CX, CY, 0, CX, CY, SCALE * 0.5);
-        g.addColorStop(0, `hsla(${hue},95%,75%,${0.9 * S.seed})`);
-        g.addColorStop(0.4, `hsla(${hue},90%,60%,${0.25 * S.seed})`);
-        g.addColorStop(1, "rgba(0,0,0,0)");
-        nctx.fillStyle = g;
+      for (let i = twinkles.length - 1; i >= 0; i--) {
+        const t = twinkles[i];
+        const age = (now - t.born) / t.life;
+        if (age >= 1) { twinkles.splice(i, 1); continue; }
+        const a = Math.sin(age * Math.PI); // fade in and out
+        nctx.globalAlpha = a * 0.9;
+        nctx.fillStyle = t.color;
+        nctx.shadowColor = t.color;
+        nctx.shadowBlur = 8;
         nctx.beginPath();
-        nctx.arc(CX, CY, SCALE * 0.5, 0, Math.PI * 2);
+        nctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
         nctx.fill();
       }
+      nctx.globalAlpha = 1; nctx.shadowBlur = 0;
+    }
 
-      const revealCount = Math.floor(NODES.length * S.reveal);
-
-      // Layer 3: synaptic links
-      if (S.linkOpacity > 0.01) {
-        nctx.lineWidth = 1;
-        for (const lk of LINKS) {
-          if (lk.a >= revealCount || lk.b >= revealCount) continue;
-          const a = NODES[lk.a], b = NODES[lk.b];
-          const ax = px(a), ay = py(a), bx = px(b), by = py(b);
-          nctx.strokeStyle = `hsla(${hue},85%,68%,${0.22 * S.linkOpacity})`;
-          nctx.beginPath();
-          nctx.moveTo(ax, ay); nctx.lineTo(bx, by);
-          nctx.stroke();
-
-          // Layer 4: travelling signal pulse along the synapse
-          if (S.pulse > 0.01) {
-            lk.t = (lk.t + 0.006 + 0.01 * S.pulse) % 1;
-            const t = lk.t;
-            const sx = ax + (bx - ax) * t, sy = ay + (by - ay) * t;
-            nctx.fillStyle = `hsla(${hue + 30},100%,80%,${0.9 * S.pulse})`;
-            nctx.beginPath();
-            nctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
-            nctx.fill();
-          }
-        }
+    // ---- Signal paths: one soft trail at a time, provider <-> brain ----
+    let signal = null;        // active signal or null
+    let nextSignalAt = 4000;  // first one a few seconds in
+    function maybeStartSignal(now) {
+      if (signal || now < nextSignalAt) return;
+      const i = Math.floor(Math.random() * (PROVIDERS.length - 1)); // skip "More"
+      const el = nodeEls[i];
+      const from = { x: +el.dataset.x, y: +el.dataset.y };
+      const to = brainCenter();
+      const toBrain = Math.random() < 0.5;
+      signal = {
+        a: toBrain ? from : to,
+        b: toBrain ? to : from,
+        brand: PROVIDERS[i].brand,
+        born: now, dur: 1200, // ~1.2s
+      };
+    }
+    function drawSignal(now) {
+      sctx.clearRect(0, 0, W, H);
+      if (!signal) return;
+      const age = (now - signal.born) / signal.dur;
+      if (age >= 1) {
+        signal = null;
+        nextSignalAt = now + 10000 + Math.random() * 10000; // every 10-20s
+        return;
       }
+      const { a, b } = signal;
+      // gentle arc via a control point pushed perpendicular to the chord
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const cx = mx - (dy / len) * len * 0.16;
+      const cy = my + (dx / len) * len * 0.16;
 
-      // Layer 2: nodes
-      for (let i = 0; i < revealCount; i++) {
-        const n = NODES[i];
-        const x = px(n), y = py(n);
-        const tw = 0.6 + 0.4 * Math.sin(time * 2 + n.ph);
-        const a = S.nodeGlow * tw;
-        const r = n.r * breath * (0.8 + 0.6 * S.nodeGlow);
-        nctx.fillStyle = `hsla(${hue + 10},95%,${70 + tw * 20}%,${a})`;
-        nctx.beginPath();
-        nctx.arc(x, y, r, 0, Math.PI * 2);
-        nctx.fill();
+      const env = Math.sin(age * Math.PI); // fade in/out
+      // faint full path
+      sctx.globalAlpha = 0.10 * env;
+      sctx.strokeStyle = signal.brand;
+      sctx.lineWidth = 1;
+      sctx.beginPath();
+      sctx.moveTo(a.x, a.y);
+      sctx.quadraticCurveTo(cx, cy, b.x, b.y);
+      sctx.stroke();
+
+      // travelling head of light
+      const t = age;
+      const qx = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * cx + t * t * b.x;
+      const qy = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * cy + t * t * b.y;
+      sctx.globalAlpha = 0.9 * env;
+      sctx.fillStyle = signal.brand;
+      sctx.shadowColor = signal.brand;
+      sctx.shadowBlur = 12;
+      sctx.beginPath();
+      sctx.arc(qx, qy, 2, 0, Math.PI * 2);
+      sctx.fill();
+      sctx.globalAlpha = 1; sctx.shadowBlur = 0;
+    }
+
+    // ---- Render loop ----
+    function frame(now) {
+      if (useFallback) drawFallbackBrain();
+      if (!REDUCED) {
+        spawnTwinkle(now);
+        maybeStartSignal(now);
+        drawSignal(now);
       }
+      drawNeural(now);
+      requestAnimationFrame(frame);
+    }
 
-      // Layer 5 + 4: orbiting models (CONNECTION) tethered to the network.
-      orbit.style.opacity = S.orbit.toFixed(3);
-      if (S.orbit > 0.01) {
-        const baseAngle = time * 0.25;            // slow continuous rotation
-        chips.forEach((el, i) => {
-          const ang = baseAngle + (i / chips.length) * Math.PI * 2;
-          const ox = CX + Math.cos(ang) * orbitR;
-          const oy = CY + Math.sin(ang) * orbitR * 0.62; // elliptical orbit
-          el.style.transform = `translate(${ox - CX}px, ${oy - CY}px)`;
-          // synaptic tether to a revealed node
-          if (revealCount > 0) {
-            const n = NODES[(i * 37) % revealCount];
-            nctx.strokeStyle = `hsla(${hue + 20},90%,72%,${0.18 * S.orbit})`;
-            nctx.lineWidth = 1;
-            nctx.beginPath();
-            nctx.moveTo(px(n), py(n));
-            nctx.lineTo(ox, oy);
-            nctx.stroke();
-          }
+    // ---- Brain breathing (10-15s cycle, scale 1-2%, glow intensity) ----
+    function startBreathing() {
+      if (REDUCED || !HAS_GSAP) {
+        glow.style.opacity = 0.7;
+        return;
+      }
+      gsap.to(brainWrap, {
+        scale: 1.018, duration: 6.5, ease: "sine.inOut",
+        yoyo: true, repeat: -1,
+      });
+      gsap.fromTo(glow,
+        { opacity: 0.5, scale: 1.0 },
+        { opacity: 0.82, scale: 1.04, duration: 6.5, ease: "sine.inOut", yoyo: true, repeat: -1 }
+      );
+      // very slow, subtle hue drift of the glow within the palette
+      const glowColors = [
+        "rgba(59,130,246,0.22)",  // primary
+        "rgba(124,58,237,0.20)",  // violet
+        "rgba(0,212,255,0.18)",   // cyan
+      ];
+      let gi = 0;
+      function cycleGlow() {
+        gi = (gi + 1) % glowColors.length;
+        gsap.to(glow, {
+          duration: 14, ease: "sine.inOut",
+          onUpdate() {},
+          background: `radial-gradient(closest-side at 50% 47%, ${glowColors[gi]}, rgba(124,58,237,0.08) 55%, rgba(11,15,26,0) 72%)`,
+          onComplete: cycleGlow,
         });
       }
+      cycleGlow();
 
-      // Layer 6: ambient context-field opacity follows state.
-      root.style.setProperty("--ambient-opacity", S.ambient.toFixed(3));
-
-      // Layer 7: bloom pass — a blurred, brightened copy of the network.
-      bctx.clearRect(0, 0, W, H);
-      if (S.bloom > 0.01) {
-        bctx.drawImage(net, 0, 0, W, H);
-      }
-
-      requestAnimationFrame(render);
+      // Provider nodes: minimal drift only (no orbital spin)
+      nodeEls.forEach((el, i) => {
+        gsap.to(el, {
+          y: "+=3", duration: 7 + i, ease: "sine.inOut", yoyo: true, repeat: -1,
+          delay: i * 0.6,
+        });
+      });
     }
 
-    // ----------------------------------------------------------------------
-    // Layer 6 — tsParticles ambient "context field" (optional / graceful).
-    // ----------------------------------------------------------------------
-    if (typeof tsParticles !== "undefined") {
+    // ---- Provider glyphs (simple, non-infringing marks) ----
+    function gChatGPT(){return svg('<circle cx="13" cy="13" r="9" fill="none" stroke="#10A37F" stroke-width="2"/><circle cx="13" cy="13" r="3" fill="#10A37F"/>');}
+    function gClaude(){let p='';for(let i=0;i<12;i++){const a=i/12*Math.PI*2;p+=`<line x1="13" y1="13" x2="${13+Math.cos(a)*9}" y2="${13+Math.sin(a)*9}" stroke="#D97757" stroke-width="1.6" stroke-linecap="round"/>`;}return svg(p);}
+    function gGemini(){return svg('<path d="M13 3 C13 9 17 13 23 13 C17 13 13 17 13 23 C13 17 9 13 3 13 C9 13 13 9 13 3 Z" fill="#4285F4"/>');}
+    function gPerplexity(){return svg('<rect x="5" y="5" width="16" height="16" rx="3" fill="none" stroke="#20B8CD" stroke-width="2"/><line x1="13" y1="5" x2="13" y2="21" stroke="#20B8CD" stroke-width="2"/>');}
+    function gMistral(){return svg('<rect x="5" y="6" width="16" height="4" fill="#FA520F"/><rect x="5" y="12" width="16" height="4" fill="#F2A73B"/><rect x="5" y="18" width="16" height="3" fill="#FFD03B"/>');}
+    function gMore(){return svg('<circle cx="8" cy="13" r="1.6" fill="#64748B"/><circle cx="13" cy="13" r="1.6" fill="#64748B"/><circle cx="18" cy="13" r="1.6" fill="#64748B"/>');}
+    function svg(inner){return '<svg viewBox="0 0 26 26" xmlns="http://www.w3.org/2000/svg">'+inner+'</svg>';}
+
+    // ---- Boot ----
+    window.addEventListener("resize", resize);
+    resize();
+    startBreathing();
+    requestAnimationFrame(frame);
+
+    // Layer 1: ambient field — very subtle, low-density, slow drift only
+    if (typeof tsParticles !== "undefined" && !REDUCED) {
       tsParticles.load({
         id: "ambient",
         options: {
@@ -483,119 +494,17 @@
           background: { color: "transparent" },
           fpsLimit: 60,
           particles: {
-            number: { value: 70, density: { enable: true, area: 1200 } },
-            color: { value: ["#7aa2ff", "#b88bff", "#6df0ff"] },
-            opacity: { value: { min: 0.05, max: 0.5 } },
-            size: { value: { min: 0.5, max: 2.2 } },
-            move: {
-              enable: true,
-              speed: 0.5,
-              direction: "none",
-              outModes: { default: "out" },
-            },
-            links: {
-              enable: true,
-              distance: 140,
-              color: "#5b6cff",
-              opacity: 0.12,
-              width: 1,
-            },
+            number: { value: 36, density: { enable: true, area: 900 } },
+            color: { value: ["#3B82F6", "#7C3AED", "#A5B4FC"] },
+            opacity: { value: { min: 0.04, max: 0.16 } },
+            size: { value: { min: 0.4, max: 1.6 } },
+            move: { enable: true, speed: 0.18, direction: "none", outModes: { default: "out" } },
+            links: { enable: false },
           },
           detectRetina: true,
         },
       });
     }
-
-    // ----------------------------------------------------------------------
-    // HUD updates
-    // ----------------------------------------------------------------------
-    const elNo = document.getElementById("phaseNo");
-    const elTitle = document.getElementById("phaseTitle");
-    const elSub = document.getElementById("phaseSub");
-    const dots = [...document.querySelectorAll("#dots i")];
-
-    function setPhase(i) {
-      const p = PHASES[i];
-      elTitle.style.opacity = 0; elSub.style.opacity = 0;
-      setTimeout(() => {
-        elNo.textContent = p.no;
-        elTitle.textContent = p.title;
-        elSub.textContent = p.sub;
-        elTitle.style.opacity = 1; elSub.style.opacity = 1;
-      }, 220);
-      dots.forEach((d, k) => d.classList.toggle("on", k === i));
-    }
-
-    // ----------------------------------------------------------------------
-    // GSAP master timeline — the phase storyboard.
-    // Each phase animates opacity / glow / scale / blur / rotation per spec.
-    // ----------------------------------------------------------------------
-    const D = prefersReduced ? 0.01 : 1; // collapse durations if reduced motion
-    const tl = gsap.timeline({ repeat: -1, defaults: { ease: "power2.inOut" } });
-
-    // PHASE 1 — ORIGIN: a single seed of potential.
-    tl.call(() => setPhase(0))
-      .set(S, { reveal: 0, nodeGlow: 0, linkOpacity: 0, pulse: 0, bloom: 0, dissolve: 0, breathe: 0, seed: 1, hue: 255 })
-      .fromTo(S, { seed: 0 }, { seed: 1, duration: 1.4 * D })
-      .to(S, { hue: 250, duration: 1.6 * D }, "<");
-
-    // PHASE 2 — FORMATION: structure grows outward from the seed.
-    tl.call(() => setPhase(1))
-      .to(S, { reveal: 1, duration: 3.0 * D, ease: "power1.out" })
-      .to(S, { nodeGlow: 0.85, duration: 2.6 * D }, "<")
-      .to(S, { seed: 0.15, duration: 2.0 * D }, "<")
-      .to(S, { linkOpacity: 0.5, duration: 2.4 * D }, "<+0.6");
-
-    // PHASE 3 — ACTIVATION: the network ignites, signals fire.
-    tl.call(() => setPhase(2))
-      .to(S, { linkOpacity: 1, duration: 1.6 * D })
-      .to(S, { pulse: 1, duration: 1.6 * D }, "<")
-      .to(S, { nodeGlow: 1, bloom: 0.7, duration: 1.6 * D }, "<")
-      .to(S, { hue: 210, duration: 2.2 * D }, "<"); // shift toward electric cyan
-
-    // PHASE 4 — CONNECTION: orbiting models tether in.
-    tl.call(() => setPhase(3))
-      .to(S, { orbit: 1, duration: 1.8 * D, ease: "power2.out" })
-      .to(S, { bloom: 0.85, hue: 195, duration: 2.0 * D }, "<");
-
-    // PHASE 5 — INTEGRATION: boundaries dissolve, context flows out.
-    tl.call(() => setPhase(4))
-      .to(S, { ambient: 1, duration: 2.2 * D })
-      .to(S, { dissolve: 1, duration: 2.4 * D, ease: "power1.inOut" }, "<")
-      .to(S, { linkOpacity: 0.7, hue: 185, duration: 2.4 * D }, "<");
-
-    // PHASE 6 — CONTINUITY: always on, gently breathing, looping.
-    tl.call(() => setPhase(5))
-      .to(S, { breathe: 1, duration: 1.6 * D })
-      .to(S, { bloom: 0.6, duration: 1.6 * D }, "<")
-      .to(S, { dissolve: 0.35, hue: 245, duration: 2.6 * D }, "<")
-      .to({}, { duration: 2.2 * D }) // hold "always on"
-      // ease back toward origin for a seamless loop
-      .to(S, {
-        reveal: 0, nodeGlow: 0, linkOpacity: 0, pulse: 0, bloom: 0,
-        breathe: 0, dissolve: 0, orbit: 0, ambient: 0, seed: 1,
-        duration: 1.6 * D,
-      });
-
-    // ----------------------------------------------------------------------
-    // Controls
-    // ----------------------------------------------------------------------
-    const toggleBtn = document.getElementById("toggle");
-    toggleBtn.addEventListener("click", () => {
-      if (tl.paused()) { tl.play(); toggleBtn.textContent = "❚❚ Pause"; }
-      else { tl.pause(); toggleBtn.textContent = "▶ Play"; }
-    });
-    document.getElementById("replay").addEventListener("click", () => {
-      tl.restart();
-      toggleBtn.textContent = "❚❚ Pause";
-    });
-
-    // ----------------------------------------------------------------------
-    // Boot
-    // ----------------------------------------------------------------------
-    window.addEventListener("resize", resize);
-    resize();
-    requestAnimationFrame(render);
   })();
   </script>
 </body>
