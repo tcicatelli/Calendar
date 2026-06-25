@@ -1,27 +1,34 @@
 # TMC Brain — Continuity Hero
 
-A premium, subtle, calm dashboard hero animation for **TMC Brain**. The
-experience is meant to feel like infrastructure: quiet, intelligent, always on.
+A premium, subtle, calm dashboard hero animation for **TMC Brain** — quiet,
+intelligent, always on. All motion is layered *over* the static brain image;
+the brain itself is never redrawn or altered.
 
-Open `index.html` in any modern browser. No build step, no internet needed —
-GSAP and tsParticles are vendored in `vendor/`.
+## This is a drop-in folder
 
-## The base brain asset
+Everything lives in **`public/dashboard/hero/`** and is self-contained:
 
-The static structural brain is loaded from:
+```
+public/dashboard/hero/
+  index.html                       # the hero (open this)
+  brain-base.png                   # <- your wireframe brain goes here
+  gsap.min.js                      # timing / orchestration (vendored)
+  tsparticles.slim.bundle.min.js   # ambient field (vendored)
+```
 
-    public/assets/brain/brain-base-wire.png
+Copy the contents of `public/dashboard/hero/` into your project's matching
+folder (`railway-v1/public/dashboard/hero/`). The hero loads the brain from
+its neighbour file **`brain-base.png`**, so once your real PNG is in that
+folder it's used automatically — nothing to edit.
 
-Drop the provided wireframe PNG there (named exactly that). Until it's present,
-the hero draws a procedural wireframe brain as a stand-in so the page is never
-empty — swap in the real file and nothing else changes. The brain image itself
-is never redrawn or altered; all motion is layered *over* it.
+> Until `brain-base.png` is present, the hero draws a procedural wireframe
+> brain as a stand-in so the page is never empty.
 
 ## Layer architecture
 
 | Layer | Element | Behaviour |
 |-------|---------|-----------|
-| 0 | Structural brain | Static image (or fallback wireframe). Never modified. |
+| 0 | Structural brain | Static `brain-base.png` (or fallback wireframe). Never modified. |
 | 1 | Ambient field | tsParticles — very low-density, low-opacity, slow drift only. |
 | 2 | Signal paths | One soft light-trail at a time, provider ↔ brain, ~1.2s, every 10–20s. |
 | 3 | Neural activity | Sparse synapse twinkles inside the brain, 1–3/sec, random, organic. |
@@ -31,11 +38,9 @@ is never redrawn or altered; all motion is layered *over* it.
 
 ## Motion doctrine
 
-Restraint is the point:
-
 - The brain breathes slowly; everything else stays very calm.
 - No constant rotation, no orbital spin, no dramatic transitions, no animated titles.
-- Light communicates; movement is minimal.
+- Light communicates; movement is minimal. Should never feel distracting if left open for hours.
 - `prefers-reduced-motion` disables all motion and shows a calm static state.
 - Targets 60fps on modern hardware.
 
@@ -44,12 +49,3 @@ Restraint is the point:
 `#0B0F1A` bg · `#141A2B` surface · `#1E2750` surface-alt · `#3B82F6` primary ·
 `#7C3AED` violet · `#00D4FF` cyan · `#FF5CC8` magenta (rare) · `#A5B4FC` soft
 text · `#64748B` muted · `#FFFFFF` highlight (sparing).
-
-## Files
-
-```
-index.html                               # the hero (single self-contained file)
-public/assets/brain/brain-base-wire.png  # drop the real brain asset here
-vendor/gsap.min.js                        # GSAP 3.12.5
-vendor/tsparticles.slim.bundle.min.js     # tsParticles 3.5.0
-```
