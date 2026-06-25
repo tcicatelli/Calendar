@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Continuity — Brain Animation</title>
+<style>
+  :root {
+    /* phase-driven design tokens (mutated by GSAP via CSS vars) */
+    --bloom: 0;            /* Layer 7 bloom strength 0..1 */
+    --base-opacity: 0;     /* Layer 1 static brain base */
+    --ambient-opacity: 0;  /* Layer 6 context field */
+    --orbit-opacity: 0;    /* Layer 5 LLM icon orbit */
+    --hue: 250;            /* violet -> cyan sweep */
+    --vignette: 0.9;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #05060d;
+    color: #e8ecff;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #stage {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(120% 90% at 50% 42%,
+        hsla(var(--hue), 70%, 12%, 0.55) 0%,
+        rgba(5,6,13,0) 55%),
+      #05060d;
+  }
+
+  /* vignette over everything for depth */
+  #stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(130% 110% at 50% 45%,
+      rgba(0,0,0,0) 55%, rgba(0,0,0,var(--vignette)) 100%);
+  }
+
+  /* ---- Layer stack, all centered on the brain ---- */
+  .layer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  /* Layer 1: static brain base glow (the silhouette the network sits inside) */
+  #brainBase {
+    opacity: var(--base-opacity);
+    background:
+      radial-gradient(closest-side at 50% 48%,
+        hsla(var(--hue), 90%, 65%, 0.20),
+        hsla(var(--hue), 90%, 55%, 0.06) 60%,
+        rgba(0,0,0,0) 72%);
+    mix-blend-mode: screen;
+    transition: none;
+  }
+
+  /* Layer 6: tsParticles ambient context field */
+  #ambient {
+    opacity: var(--ambient-opacity);
+    mix-blend-mode: screen;
+  }
+
+  /* Layers 2-4 + brain network are drawn on this canvas */
+  #net { display: block; }
+
+  /* Layer 5: orbiting LLM icons (opacity driven inline from state) */
+  #orbit {
+    opacity: 0;
+    will-change: transform;
+  }
+  .chip {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 46px;
+    height: 46px;
+    margin: -23px 0 0 -23px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: #eaf2ff;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.18), rgba(80,110,255,0.08));
+    border: 1px solid hsla(var(--hue), 90%, 75%, 0.55);
+    box-shadow:
+      0 0 14px hsla(var(--hue), 90%, 65%, 0.55),
+      inset 0 0 10px hsla(var(--hue), 90%, 70%, 0.25);
+    /* counter-rotate so labels stay upright; set per-chip in JS */
+    will-change: transform;
+  }
+
+  /* Layer 7: bloom pass — a brightened, blurred copy of the network */
+  #bloom {
+    mix-blend-mode: screen;
+    filter: blur(14px) brightness(1.6) saturate(1.3);
+    opacity: var(--bloom);
+  }
+
+  /* ---- Caption / storyboard HUD ---- */
+  #hud {
+    position: fixed;
+    left: 0; right: 0; bottom: 8vh;
+    text-align: center;
+    pointer-events: none;
+    z-index: 5;
+  }
+  #phaseNo {
+    font-size: 12px;
+    letter-spacing: 4px;
+    color: hsla(var(--hue), 80%, 78%, 0.95);
+    margin-bottom: 6px;
+  }
+  #phaseTitle {
+    font-size: clamp(22px, 4vw, 38px);
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin: 0 0 8px;
+    text-shadow: 0 0 24px hsla(var(--hue), 90%, 60%, 0.6);
+  }
+  #phaseSub {
+    font-size: clamp(13px, 1.6vw, 16px);
+    color: #aab4d8;
+    margin: 0 auto;
+    max-width: 520px;
+    min-height: 22px;
+  }
+  .fade { transition: opacity 0.6s ease; }
+
+  /* progress dots */
+  #dots {
+    position: fixed;
+    left: 0; right: 0; top: 7vh;
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    z-index: 5;
+  }
+  #dots i {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: rgba(255,255,255,0.18);
+    transition: background 0.4s ease, transform 0.4s ease, box-shadow 0.4s ease;
+  }
+  #dots i.on {
+    background: hsla(var(--hue), 90%, 70%, 1);
+    transform: scale(1.5);
+    box-shadow: 0 0 12px hsla(var(--hue), 90%, 70%, 0.9);
+  }
+
+  #controls {
+    position: fixed;
+    right: 16px; bottom: 16px;
+    z-index: 6;
+    display: flex; gap: 8px;
+  }
+  #controls button {
+    background: rgba(255,255,255,0.06);
+    color: #cfd8ff;
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font: inherit; font-size: 12px;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+  }
+  #controls button:hover { background: rgba(255,255,255,0.12); }
+
+  #fallback {
+    position: fixed; inset: 0; display: none;
+    place-items: center; text-align: center; padding: 24px;
+    color: #aab4d8; z-index: 9;
+  }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <div id="brainBase" class="layer"></div>
+    <div id="ambient" class="layer"></div>
+    <canvas id="net" class="layer"></canvas>
+    <canvas id="bloom" class="layer"></canvas>
+    <div id="orbit" class="layer"></div>
+  </div>
+
+  <div id="dots"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+
+  <div id="hud">
+    <div id="phaseNo">01</div>
+    <h1 id="phaseTitle" class="fade">ORIGIN</h1>
+    <p id="phaseSub" class="fade">Pure potential. Continuity awakens.</p>
+  </div>
+
+  <div id="controls">
+    <button id="replay">↻ Replay</button>
+    <button id="toggle">❚❚ Pause</button>
+  </div>
+
+  <div id="fallback">
+    <div>
+      <h2>Couldn't load animation libraries.</h2>
+      <p>This demo loads GSAP &amp; tsParticles from a CDN — an internet connection is required.</p>
+    </div>
+  </div>
+
+  <!-- Spec libraries (vendored locally so the demo runs offline):
+       GSAP for the timeline, tsParticles for network/ambient effects. -->
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/tsparticles.slim.bundle.min.js"></script>
+
+  <script>
+  "use strict";
+  (function () {
+    if (typeof gsap === "undefined") {
+      document.getElementById("fallback").style.display = "grid";
+      return;
+    }
+
+    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // ----------------------------------------------------------------------
+    // Phase storyboard — mirrors the 6-panel reference image exactly.
+    // ----------------------------------------------------------------------
+    const PHASES = [
+      { no: "01", title: "ORIGIN",      sub: "Pure potential. Continuity awakens." },
+      { no: "02", title: "FORMATION",   sub: "Structure emerges. Signals begin to connect." },
+      { no: "03", title: "ACTIVATION",  sub: "Networks ignite. Intelligence comes online." },
+      { no: "04", title: "CONNECTION",  sub: "Connected to the models that extend your mind." },
+      { no: "05", title: "INTEGRATION", sub: "Boundaries dissolve. Context flows everywhere." },
+      { no: "06", title: "CONTINUITY",  sub: "Always on. Always learning. Always with you." },
+    ];
+
+    // ----------------------------------------------------------------------
+    // Animation state. GSAP tweens these; the render loop reads them.
+    // ----------------------------------------------------------------------
+    const S = {
+      reveal: 0,        // fraction of brain nodes drawn (Layer 2 build-in)
+      nodeGlow: 0,      // node brightness
+      linkOpacity: 0,   // Layer 3 synaptic links
+      pulse: 0,         // Layer 4 signal-pulse intensity (travelling dots)
+      bloom: 0,         // Layer 7 bloom strength
+      hue: 250,         // violet -> cyan colour sweep
+      dissolve: 0,      // integration: nodes drift beyond the silhouette
+      breathe: 0,       // "always-on" continuity pulse
+      seed: 1,          // Layer 1 origin seed flare
+      orbit: 0,         // Layer 5 orbiting-model opacity
+      ambient: 0,       // Layer 6 context-field opacity
+    };
+
+    const root = document.documentElement;
+
+    // ----------------------------------------------------------------------
+    // Canvas + procedural brain. With no brain PNG shipped, the brain *is*
+    // the glowing node-cloud (Layers 1–4) constrained to a brain silhouette.
+    // ----------------------------------------------------------------------
+    const net = document.getElementById("net");
+    const nctx = net.getContext("2d");
+    const bloom = document.getElementById("bloom");
+    const bctx = bloom.getContext("2d");
+
+    let W = 0, H = 0, DPR = 1, CX = 0, CY = 0, SCALE = 1;
+
+    // Brain silhouette = union of ellipses (side-view: dome, frontal lobe,
+    // temporal lobe, cerebellum, stem). Coords are normalised, origin centre.
+    const LOBES = [
+      { x:  0.00, y: -0.04, rx: 0.62, ry: 0.46 }, // main dome
+      { x: -0.42, y:  0.02, rx: 0.30, ry: 0.30 }, // frontal lobe
+      { x:  0.40, y: -0.10, rx: 0.30, ry: 0.32 }, // occipital
+      { x:  0.10, y:  0.22, rx: 0.40, ry: 0.24 }, // temporal underside
+      { x:  0.40, y:  0.26, rx: 0.18, ry: 0.16 }, // cerebellum
+    ];
+    const STEM = { x: 0.34, y: 0.40, rx: 0.06, ry: 0.14 };
+
+    function insideBrain(nx, ny) {
+      for (const l of LOBES) {
+        const dx = (nx - l.x) / l.rx, dy = (ny - l.y) / l.ry;
+        if (dx * dx + dy * dy <= 1) return true;
+      }
+      const sx = (nx - STEM.x) / STEM.rx, sy = (ny - STEM.y) / STEM.ry;
+      return sx * sx + sy * sy <= 1;
+    }
+
+    // Pre-generate brain nodes (rejection sampling inside the silhouette).
+    let NODES = [];
+    let LINKS = [];
+
+    function buildBrain() {
+      NODES = [];
+      const target = window.innerWidth < 640 ? 150 : 240;
+      let guard = 0;
+      while (NODES.length < target && guard < target * 60) {
+        guard++;
+        const nx = (Math.random() * 2 - 1) * 0.95;
+        const ny = (Math.random() * 2 - 1) * 0.75;
+        if (!insideBrain(nx, ny)) continue;
+        // bias node "birth order" by distance from seed so FORMATION grows outward
+        const d = Math.hypot(nx + 0.05, ny + 0.02);
+        NODES.push({
+          nx, ny,
+          d,
+          r: 0.7 + Math.random() * 1.6,
+          ph: Math.random() * Math.PI * 2,         // twinkle phase
+          drx: (Math.random() * 2 - 1),            // dissolve drift dir
+          dry: (Math.random() * 2 - 1),
+        });
+      }
+      NODES.sort((a, b) => a.d - b.d); // reveal from the seed outward
+
+      // Link near neighbours (synapses). Precompute once.
+      LINKS = [];
+      const maxD = 0.16;
+      for (let i = 0; i < NODES.length; i++) {
+        let links = 0;
+        for (let j = i + 1; j < NODES.length && links < 3; j++) {
+          const dx = NODES[i].nx - NODES[j].nx;
+          const dy = NODES[i].ny - NODES[j].ny;
+          if (dx * dx + dy * dy < maxD * maxD) {
+            LINKS.push({ a: i, b: j, t: Math.random() }); // t = pulse position
+            links++;
+          }
+        }
+      }
+    }
+
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      for (const c of [net, bloom]) {
+        c.width = W * DPR; c.height = H * DPR;
+        c.getContext("2d").setTransform(DPR, 0, 0, DPR, 0, 0);
+      }
+      CX = W / 2; CY = H * 0.46;
+      SCALE = Math.min(W, H) * 0.42;
+      buildBrain();
+      layoutChips();
+    }
+
+    function px(n) { return CX + n.nx * SCALE * (1 + S.dissolve * 0.35 * Math.abs(n.drx)); }
+    function py(n) { return CY + n.ny * SCALE * (1 + S.dissolve * 0.35 * Math.abs(n.dry)); }
+
+    // ----------------------------------------------------------------------
+    // Layer 5 — orbiting LLM icons.
+    // ----------------------------------------------------------------------
+    const orbit = document.getElementById("orbit");
+    const MODELS = ["GPT", "Claude", "Gemini", "Llama", "Mistral", "Cmd-R"];
+    const chips = MODELS.map((m) => {
+      const el = document.createElement("div");
+      el.className = "chip";
+      el.textContent = m;
+      orbit.appendChild(el);
+      return el;
+    });
+    let orbitR = 320;
+    function layoutChips() {
+      orbitR = Math.min(W, H) * 0.40;
+    }
+
+    // ----------------------------------------------------------------------
+    // Render loop (Layers 1–5 + 7 drawn on canvas; CSS vars for 1/6/7 glow).
+    // ----------------------------------------------------------------------
+    let time = 0;
+    function render(now) {
+      time = now * 0.001;
+      const hue = S.hue;
+
+      // push phase tokens to CSS (Layers 1, 6, 7, vignette, hue sweep)
+      root.style.setProperty("--hue", hue.toFixed(1));
+      root.style.setProperty("--bloom", (S.bloom).toFixed(3));
+      root.style.setProperty("--base-opacity", (0.25 + S.nodeGlow * 0.75).toFixed(3));
+
+      nctx.clearRect(0, 0, W, H);
+
+      // breathing factor — the "always on" continuity pulse
+      const breath = 1 + Math.sin(time * 1.4) * 0.06 * S.breathe;
+
+      // Layer 1: origin seed flare (fades as the network takes over)
+      if (S.seed > 0.01) {
+        const g = nctx.createRadialGradient(CX, CY, 0, CX, CY, SCALE * 0.5);
+        g.addColorStop(0, `hsla(${hue},95%,75%,${0.9 * S.seed})`);
+        g.addColorStop(0.4, `hsla(${hue},90%,60%,${0.25 * S.seed})`);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        nctx.fillStyle = g;
+        nctx.beginPath();
+        nctx.arc(CX, CY, SCALE * 0.5, 0, Math.PI * 2);
+        nctx.fill();
+      }
+
+      const revealCount = Math.floor(NODES.length * S.reveal);
+
+      // Layer 3: synaptic links
+      if (S.linkOpacity > 0.01) {
+        nctx.lineWidth = 1;
+        for (const lk of LINKS) {
+          if (lk.a >= revealCount || lk.b >= revealCount) continue;
+          const a = NODES[lk.a], b = NODES[lk.b];
+          const ax = px(a), ay = py(a), bx = px(b), by = py(b);
+          nctx.strokeStyle = `hsla(${hue},85%,68%,${0.22 * S.linkOpacity})`;
+          nctx.beginPath();
+          nctx.moveTo(ax, ay); nctx.lineTo(bx, by);
+          nctx.stroke();
+
+          // Layer 4: travelling signal pulse along the synapse
+          if (S.pulse > 0.01) {
+            lk.t = (lk.t + 0.006 + 0.01 * S.pulse) % 1;
+            const t = lk.t;
+            const sx = ax + (bx - ax) * t, sy = ay + (by - ay) * t;
+            nctx.fillStyle = `hsla(${hue + 30},100%,80%,${0.9 * S.pulse})`;
+            nctx.beginPath();
+            nctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+            nctx.fill();
+          }
+        }
+      }
+
+      // Layer 2: nodes
+      for (let i = 0; i < revealCount; i++) {
+        const n = NODES[i];
+        const x = px(n), y = py(n);
+        const tw = 0.6 + 0.4 * Math.sin(time * 2 + n.ph);
+        const a = S.nodeGlow * tw;
+        const r = n.r * breath * (0.8 + 0.6 * S.nodeGlow);
+        nctx.fillStyle = `hsla(${hue + 10},95%,${70 + tw * 20}%,${a})`;
+        nctx.beginPath();
+        nctx.arc(x, y, r, 0, Math.PI * 2);
+        nctx.fill();
+      }
+
+      // Layer 5 + 4: orbiting models (CONNECTION) tethered to the network.
+      orbit.style.opacity = S.orbit.toFixed(3);
+      if (S.orbit > 0.01) {
+        const baseAngle = time * 0.25;            // slow continuous rotation
+        chips.forEach((el, i) => {
+          const ang = baseAngle + (i / chips.length) * Math.PI * 2;
+          const ox = CX + Math.cos(ang) * orbitR;
+          const oy = CY + Math.sin(ang) * orbitR * 0.62; // elliptical orbit
+          el.style.transform = `translate(${ox - CX}px, ${oy - CY}px)`;
+          // synaptic tether to a revealed node
+          if (revealCount > 0) {
+            const n = NODES[(i * 37) % revealCount];
+            nctx.strokeStyle = `hsla(${hue + 20},90%,72%,${0.18 * S.orbit})`;
+            nctx.lineWidth = 1;
+            nctx.beginPath();
+            nctx.moveTo(px(n), py(n));
+            nctx.lineTo(ox, oy);
+            nctx.stroke();
+          }
+        });
+      }
+
+      // Layer 6: ambient context-field opacity follows state.
+      root.style.setProperty("--ambient-opacity", S.ambient.toFixed(3));
+
+      // Layer 7: bloom pass — a blurred, brightened copy of the network.
+      bctx.clearRect(0, 0, W, H);
+      if (S.bloom > 0.01) {
+        bctx.drawImage(net, 0, 0, W, H);
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    // ----------------------------------------------------------------------
+    // Layer 6 — tsParticles ambient "context field" (optional / graceful).
+    // ----------------------------------------------------------------------
+    if (typeof tsParticles !== "undefined") {
+      tsParticles.load({
+        id: "ambient",
+        options: {
+          fullScreen: { enable: false },
+          background: { color: "transparent" },
+          fpsLimit: 60,
+          particles: {
+            number: { value: 70, density: { enable: true, area: 1200 } },
+            color: { value: ["#7aa2ff", "#b88bff", "#6df0ff"] },
+            opacity: { value: { min: 0.05, max: 0.5 } },
+            size: { value: { min: 0.5, max: 2.2 } },
+            move: {
+              enable: true,
+              speed: 0.5,
+              direction: "none",
+              outModes: { default: "out" },
+            },
+            links: {
+              enable: true,
+              distance: 140,
+              color: "#5b6cff",
+              opacity: 0.12,
+              width: 1,
+            },
+          },
+          detectRetina: true,
+        },
+      });
+    }
+
+    // ----------------------------------------------------------------------
+    // HUD updates
+    // ----------------------------------------------------------------------
+    const elNo = document.getElementById("phaseNo");
+    const elTitle = document.getElementById("phaseTitle");
+    const elSub = document.getElementById("phaseSub");
+    const dots = [...document.querySelectorAll("#dots i")];
+
+    function setPhase(i) {
+      const p = PHASES[i];
+      elTitle.style.opacity = 0; elSub.style.opacity = 0;
+      setTimeout(() => {
+        elNo.textContent = p.no;
+        elTitle.textContent = p.title;
+        elSub.textContent = p.sub;
+        elTitle.style.opacity = 1; elSub.style.opacity = 1;
+      }, 220);
+      dots.forEach((d, k) => d.classList.toggle("on", k === i));
+    }
+
+    // ----------------------------------------------------------------------
+    // GSAP master timeline — the phase storyboard.
+    // Each phase animates opacity / glow / scale / blur / rotation per spec.
+    // ----------------------------------------------------------------------
+    const D = prefersReduced ? 0.01 : 1; // collapse durations if reduced motion
+    const tl = gsap.timeline({ repeat: -1, defaults: { ease: "power2.inOut" } });
+
+    // PHASE 1 — ORIGIN: a single seed of potential.
+    tl.call(() => setPhase(0))
+      .set(S, { reveal: 0, nodeGlow: 0, linkOpacity: 0, pulse: 0, bloom: 0, dissolve: 0, breathe: 0, seed: 1, hue: 255 })
+      .fromTo(S, { seed: 0 }, { seed: 1, duration: 1.4 * D })
+      .to(S, { hue: 250, duration: 1.6 * D }, "<");
+
+    // PHASE 2 — FORMATION: structure grows outward from the seed.
+    tl.call(() => setPhase(1))
+      .to(S, { reveal: 1, duration: 3.0 * D, ease: "power1.out" })
+      .to(S, { nodeGlow: 0.85, duration: 2.6 * D }, "<")
+      .to(S, { seed: 0.15, duration: 2.0 * D }, "<")
+      .to(S, { linkOpacity: 0.5, duration: 2.4 * D }, "<+0.6");
+
+    // PHASE 3 — ACTIVATION: the network ignites, signals fire.
+    tl.call(() => setPhase(2))
+      .to(S, { linkOpacity: 1, duration: 1.6 * D })
+      .to(S, { pulse: 1, duration: 1.6 * D }, "<")
+      .to(S, { nodeGlow: 1, bloom: 0.7, duration: 1.6 * D }, "<")
+      .to(S, { hue: 210, duration: 2.2 * D }, "<"); // shift toward electric cyan
+
+    // PHASE 4 — CONNECTION: orbiting models tether in.
+    tl.call(() => setPhase(3))
+      .to(S, { orbit: 1, duration: 1.8 * D, ease: "power2.out" })
+      .to(S, { bloom: 0.85, hue: 195, duration: 2.0 * D }, "<");
+
+    // PHASE 5 — INTEGRATION: boundaries dissolve, context flows out.
+    tl.call(() => setPhase(4))
+      .to(S, { ambient: 1, duration: 2.2 * D })
+      .to(S, { dissolve: 1, duration: 2.4 * D, ease: "power1.inOut" }, "<")
+      .to(S, { linkOpacity: 0.7, hue: 185, duration: 2.4 * D }, "<");
+
+    // PHASE 6 — CONTINUITY: always on, gently breathing, looping.
+    tl.call(() => setPhase(5))
+      .to(S, { breathe: 1, duration: 1.6 * D })
+      .to(S, { bloom: 0.6, duration: 1.6 * D }, "<")
+      .to(S, { dissolve: 0.35, hue: 245, duration: 2.6 * D }, "<")
+      .to({}, { duration: 2.2 * D }) // hold "always on"
+      // ease back toward origin for a seamless loop
+      .to(S, {
+        reveal: 0, nodeGlow: 0, linkOpacity: 0, pulse: 0, bloom: 0,
+        breathe: 0, dissolve: 0, orbit: 0, ambient: 0, seed: 1,
+        duration: 1.6 * D,
+      });
+
+    // ----------------------------------------------------------------------
+    // Controls
+    // ----------------------------------------------------------------------
+    const toggleBtn = document.getElementById("toggle");
+    toggleBtn.addEventListener("click", () => {
+      if (tl.paused()) { tl.play(); toggleBtn.textContent = "❚❚ Pause"; }
+      else { tl.pause(); toggleBtn.textContent = "▶ Play"; }
+    });
+    document.getElementById("replay").addEventListener("click", () => {
+      tl.restart();
+      toggleBtn.textContent = "❚❚ Pause";
+    });
+
+    // ----------------------------------------------------------------------
+    // Boot
+    // ----------------------------------------------------------------------
+    window.addEventListener("resize", resize);
+    resize();
+    requestAnimationFrame(render);
+  })();
+  </script>
+</body>
+</html>
